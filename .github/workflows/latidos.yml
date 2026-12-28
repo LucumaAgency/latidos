@@ -46,11 +46,30 @@ jobs:
             echo "$(date -u +%H:%M:%S) $1 $code"
             [ "$code" = "200" ] || echo "::warning::$1 respondió $code"
           }
+          # Yard: un 200 no basta (27-dic-2026: 3 h y media de 200 con la cola parada). Se comprueba que
+          # conteste la app y se anota SOLO cuántos trabajos procesó: este log es público.
+          latir_yard() { # url cabecera
+            local resp code cuerpo n
+            resp=$(curl -s -m 40 -w '\n%{http_code}' -H "$2" "$1" || true)
+            code=${resp##*$'\n'}
+            cuerpo=${resp%$'\n'*}
+            n=""
+            if [[ "$cuerpo" =~ ^\{\"ok\":true,\"processed\":([0-9]+)[,}] ]]; then n=${BASH_REMATCH[1]}; fi
+            if [ "$code" = "200" ] && [ -n "$n" ]; then
+              echo "$(date -u +%H:%M:%S) yard 200 procesados=$n"
+            elif [ "$code" = "200" ]; then
+              echo "$(date -u +%H:%M:%S) yard 200 SIN-APP bytes=${#cuerpo}"
+              echo "::warning::yard respondió 200 pero no contestó la app"
+            else
+              echo "$(date -u +%H:%M:%S) yard $code"
+              echo "::warning::yard respondió $code"
+            fi
+          }
           fin=$(( $(date +%s) + 345 * 60 ))
           while [ "$(date +%s)" -lt "$fin" ]; do
             inicio=$(date +%s)
             # En paralelo: un sitio lento no atrasa a los demás.
-            if [ -n "$YARD_CRON_TOKEN" ]; then latir yard https://yard.heavylisting.com/api/v1/cron/tick "X-Cron-Token: $YARD_CRON_TOKEN" & fi
+            if [ -n "$YARD_CRON_TOKEN" ]; then latir_yard https://yard.heavylisting.com/api/v1/cron/tick "X-Cron-Token: $YARD_CRON_TOKEN" & fi
             if [ -n "$CRM_CRON_TOKEN" ]; then latir crm https://crm.pruebalucuma.site/api/v1/cron/tick "X-LCRM-Cron: $CRM_CRON_TOKEN" & fi
             if [ -n "$PUBLISHER_CRON_TOKEN" ]; then latir publisher https://publisher.pruebalucuma.site/api/v1/cron/latido "X-Cron: $PUBLISHER_CRON_TOKEN" & fi
             latir live https://live.heavylisting.com/api/health &
